@@ -38,7 +38,8 @@ public final class RemotePlacementHelper {
     private static final String TARGET_HIGHLIGHT_ID = "remote_place_target";
     private static final double SEARCH_RADIUS = 4.0D;
     private static final double SEARCH_STEP = 0.5D;
-    private static final double PACKET_STEP = 5.0D;
+    private static final double PACKET_STEP = 9.8D;
+    private static final double FALL_DEBT_EPSILON = 9.0E-8D;
     private static final double RETURN_DISTANCE_SQR = 16.0D;
     private static final double TELEPORT_DISTANCE_SQR = 64.0D;
     private static final int RETURN_CHECK_DELAY_TICKS = 1;
@@ -112,6 +113,7 @@ public final class RemotePlacementHelper {
         } finally {
             sendPath(player, plan.path(), false, renderPath);
             expectedPos = originalPos;
+            clearFallDebt(player, originalPos);
             updatePathRender(renderPath, plan.destination());
         }
     }
@@ -200,6 +202,16 @@ public final class RemotePlacementHelper {
                 renderPath.add(point);
             }
         }
+    }
+
+    /**
+     * Tiny upward position packet clears the accumulated fall distance, the
+     * same trick GcoreServerEquivMove uses after a teleport.
+     */
+    private static void clearFallDebt(LocalPlayer player, Vec3 originalPos) {
+        NetworkUtils.sendPacket(new ServerboundMovePlayerPacket.Pos(
+                originalPos.x, originalPos.y + FALL_DEBT_EPSILON, originalPos.z,
+                player.onGround(), player.horizontalCollision));
     }
 
     private static List<Vec3> reversed(List<Vec3> path) {
