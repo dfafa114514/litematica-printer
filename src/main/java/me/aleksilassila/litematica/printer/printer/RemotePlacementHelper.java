@@ -194,7 +194,6 @@ public final class RemotePlacementHelper {
                 NetworkUtils.sendPacket(new ServerboundMovePlayerPacket.Pos(
                         point.x, point.y, point.z,
                         player.onGround(), player.horizontalCollision));
-                player.setPos(point.x, point.y, point.z);
                 lastSent = point;
             }
             if (renderPath != null) {
