@@ -389,6 +389,18 @@ public class Configs extends ConfigBuilders implements IConfigHandler {
                 .range(0, 1000)
                 .build();
 
+        // 多重破坏：开启后每 tick 可破坏的方块数量由下面的输入框控制。
+        public static final ConfigBoolean MULTI_BREAK = bool("multiBreakMine")
+                .defaultValue(false)
+                .build();
+
+        // 多重破坏数量（0 = 无上限）
+        public static final ConfigInteger MULTI_BREAK_COUNT = integer("multiBreakMineCount")
+                .defaultValue(2)
+                .range(0, 50)
+                .setVisible(MULTI_BREAK::getBooleanValue)
+                .build();
+
         // Informational: the server hard-codes the break threshold at 0.7 (delta*(elapsed+1) >= 0.7
         // on STOP). Mining speed is the same whether this is 70 or 100 — it is kept for
         // compatibility/display only.
@@ -439,6 +451,8 @@ public class Configs extends ConfigBuilders implements IConfigHandler {
         public static final ImmutableList<IConfigBase> OPTIONS = ImmutableList.of(
                 BREAK_INTERVAL,
                 BREAK_BLOCKS_PER_TICK,
+                MULTI_BREAK,
+                MULTI_BREAK_COUNT,
                 BREAK_USE_DELAYED_DESTROY,
                 BREAK_PROGRESS_THRESHOLD,
                 BREAK_COOLDOWN,

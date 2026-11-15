@@ -28,7 +28,9 @@ final class MineToolSession {
     }
 
     void beginTick() {
-        int configuredBudget = Configs.Break.BREAK_BLOCKS_PER_TICK.getIntegerValue();
+        int configuredBudget = Configs.Break.MULTI_BREAK.getBooleanValue()
+                ? Configs.Break.MULTI_BREAK_COUNT.getIntegerValue()
+                : Configs.Break.BREAK_BLOCKS_PER_TICK.getIntegerValue();
         // 0 = unlimited: batch-dispatch the whole candidate set per tick. Durability protection,
         // when enabled, is handled by the Tweakeroo adapter rather than this batch budget.
         this.remainingInstantBudget = configuredBudget <= 0 ? -1 : configuredBudget;
