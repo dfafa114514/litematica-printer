@@ -6,6 +6,9 @@ import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.enums.ExcavateListMode;
 import me.aleksilassila.litematica.printer.mixin_extension.BlockBreakResult;
 import me.aleksilassila.litematica.printer.mixin_extension.MultiPlayerGameModeExtension;
+import me.aleksilassila.litematica.printer.interaction.MiningInteractionPort;
+import me.aleksilassila.litematica.printer.utils.minecraft.NetworkUtils;
+import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import me.aleksilassila.litematica.printer.printer.SchematicBlockContext;
 //#if MC >= 12111
 import me.aleksilassila.litematica.printer.printer.RemotePlacementHelper;
@@ -275,6 +278,20 @@ public final class InteractionUtils implements RuntimeComponent {
             return BlockBreakResult.FAILED;
         }
         return gameMode.litematica_printer$continueDestroyBlockForMine(blockPos, direction, allowToolSwitch);
+    }
+
+    /**
+     * Sends a START_DESTROY_BLOCK packet without touching the local mining state.
+     * The server keeps this target in its failedToMine queue and keeps ticking it,
+     * which is how packet-mine modules break several hard blocks at the same time.
+     */
+    public void sendStartDestroy(BlockPos pos, Direction direction) {
+        MultiPlayerGameModeExtension gameMode = (@Nullable MultiPlayerGameModeExtension) client.gameMode;
+        if (gameMode instanceof MiningInteractionPort port) {
+            NetworkUtils.sendPacket(sequence -> port.actionPacket(
+                    ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK,
+                    pos, direction, sequence));
+        }
     }
 
     public BlockBreakResult continueDestroyBlockForMine(BlockPos blockPos) {

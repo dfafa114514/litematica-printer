@@ -53,6 +53,7 @@ public class MineHandler extends FeatureModuleBase {
     private final MineToolSession toolSession;
     private final MineCandidateQueue candidates = new MineCandidateQueue();
     private final Map<BlockPos, BlockState> candidateStates = new HashMap<>();
+    private final Set<BlockPos> multiBreakTargets = new LinkedHashSet<>();
     private final TrenchFillState trenchFill = new TrenchFillState();
     private List<String> trenchFillFilters;
     private Item[] trenchFillItems = new Item[0];
@@ -80,6 +81,7 @@ public class MineHandler extends FeatureModuleBase {
             this.activeMinePos = null;
             this.toolSession.reset();
             this.trenchFill.clear();
+            this.multiBreakTargets.clear();
         }
         super.tick(context);
     }
@@ -348,6 +350,7 @@ public class MineHandler extends FeatureModuleBase {
         if (!this.toolSession.ensureHandToolProtected(this.player, firstTarget)) {
             return;
         }
+        this.dispatchMultiBreakTargets(orderedCandidates, firstTarget.pos());
         // Batch dispatch: the per-tick budget lives on the session (BREAK_BLOCKS_PER_TICK,
         // 0 = unlimited). The controller has no per-call fast budget — delta>=0.7 blocks always
         // take the same-tick START+STOP path, throttled only by the session budget and the
@@ -373,6 +376,42 @@ public class MineHandler extends FeatureModuleBase {
             if (this.toolSession.shouldStop(result, this.activeMinePos != null)) {
                 break;
             }
+        }
+    }
+
+    /**
+     * Sends a START to extra targets so the server keeps them in its failedToMine
+     * queue. The main target is still mined normally; the extra targets finish in
+     * the background, which is the packet-mine "multi break" trick. The configured
+     * count is the total target count, so one slot is reserved for the main target.
+     */
+    private void dispatchMultiBreakTargets(List<MineBreakExecutor.Target> orderedCandidates, BlockPos mainTarget) {
+        if (!Configs.Break.MULTI_BREAK.getBooleanValue()) {
+            this.multiBreakTargets.clear();
+            return;
+        }
+        this.multiBreakTargets.removeIf(pos -> {
+            BlockState state = this.level == null ? null : this.level.getBlockState(pos);
+            return state == null || state.isAir() || !MinePlanner.isSolidTarget(state);
+        });
+        int configured = Configs.Break.MULTI_BREAK_COUNT.getIntegerValue();
+        int extraLimit = configured <= 0 ? Integer.MAX_VALUE : Math.max(0, configured - 1);
+        if (extraLimit == 0) {
+            return;
+        }
+        for (MineBreakExecutor.Target target : orderedCandidates) {
+            if (this.multiBreakTargets.size() >= extraLimit) {
+                break;
+            }
+            BlockPos pos = target.pos();
+            if (pos.equals(mainTarget) || this.multiBreakTargets.contains(pos)) {
+                continue;
+            }
+            if (!this.toolSession.matchesSessionTool(this.analyzer, target)) {
+                continue;
+            }
+            InteractionUtils.getRuntime().sendStartDestroy(pos, Direction.DOWN);
+            this.multiBreakTargets.add(pos.immutable());
         }
     }
 
