@@ -438,9 +438,16 @@ public final class RemoteContainerFetcher {
         Set<BlockPos> found = new LinkedHashSet<>();
         for (PrinterBox box : boxes) {
             for (BlockPos pos : box) {
-                BlockState state = schematic != null ? schematic.getBlockState(pos) : level.getBlockState(pos);
-                if (isContainer(state)) {
-                    found.add(pos.immutable());
+                BlockPos immutable = pos.immutable();
+                // The live world is checked first: placed containers are what we
+                // actually open. The schematic covers containers that are part of
+                // the projection but not placed yet.
+                if (isContainer(level.getBlockState(immutable))) {
+                    found.add(immutable);
+                    continue;
+                }
+                if (schematic != null && isContainer(schematic.getBlockState(immutable))) {
+                    found.add(immutable);
                 }
             }
         }
