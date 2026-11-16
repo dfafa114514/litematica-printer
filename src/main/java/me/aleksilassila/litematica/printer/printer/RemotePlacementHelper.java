@@ -41,7 +41,7 @@ public final class RemotePlacementHelper {
     private static final String TARGET_HIGHLIGHT_ID = "remote_place_target";
     private static final double SEARCH_RADIUS = 4.0D;
     private static final double SEARCH_STEP = 0.5D;
-    private static final double PACKET_STEP = 9.8D;
+    private static final double PACKET_STEP = 12.5D;
     private static final double FALL_DEBT_EPSILON = 9.0E-8D;
     private static final double RETURN_DISTANCE_SQR = 16.0D;
     private static final double TELEPORT_DISTANCE_SQR = 64.0D;
@@ -269,7 +269,11 @@ public final class RemotePlacementHelper {
         if (towardPlayer.lengthSqr() > 1.0E-6D) {
             Vec3 direction = towardPlayer.normalize();
             for (double distance = 2.0D; distance <= 4.0D; distance += 0.5D) {
-                TeleportPlan plan = planFor(level, player, target, center.add(direction.scale(distance)));
+                Vec3 candidate = snapToGround(level, player, center.add(direction.scale(distance)));
+                if (candidate == null) {
+                    continue;
+                }
+                TeleportPlan plan = planFor(level, player, target, candidate);
                 if (plan != null) {
                     return plan;
                 }
@@ -277,7 +281,11 @@ public final class RemotePlacementHelper {
         }
 
         for (Vec3 offset : SEARCH_OFFSETS) {
-            TeleportPlan plan = planFor(level, player, target, center.add(offset));
+            Vec3 candidate = snapToGround(level, player, center.add(offset));
+            if (candidate == null) {
+                continue;
+            }
+            TeleportPlan plan = planFor(level, player, target, candidate);
             if (plan != null) {
                 return plan;
             }
@@ -286,6 +294,28 @@ public final class RemotePlacementHelper {
         BlockPos above = target.above();
         if (level.hasChunkAt(above)) {
             return planFor(level, player, target, new Vec3(center.x, target.getY() + 1.0D, center.z));
+        }
+        return null;
+    }
+
+    /**
+     * Snaps a candidate onto the top of a nearby solid block. Teleporting into
+     * open air makes the server move the player back down, so ground supported
+     * positions are preferred.
+     */
+    @Nullable
+    private static Vec3 snapToGround(ClientLevel level, LocalPlayer player, Vec3 candidate) {
+        BlockPos pos = BlockPos.containing(candidate);
+        for (int dy = 0; dy <= 5; dy++) {
+            BlockPos feet = pos.below(dy);
+            BlockPos below = feet.below();
+            if (level.getBlockState(below).getCollisionShape(level, below).isEmpty()) {
+                continue;
+            }
+            Vec3 snapped = new Vec3(candidate.x, feet.getY(), candidate.z);
+            if (level.noCollision(player, player.getBoundingBox().move(snapped.subtract(player.position())))) {
+                return snapped;
+            }
         }
         return null;
     }

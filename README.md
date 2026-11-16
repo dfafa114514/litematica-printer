@@ -11,6 +11,14 @@ Litematica Printer — Hana is a client-side Fabric mod that adds automated sche
 
 This repository is an independently maintained continuation of earlier Litematica Printer forks, with a rewritten bedrock-breaking workflow, scanner and iterator improvements, and additional building features.
 
+## Fork additions
+
+- **Long range placement / mining**: TpAura style teleport pathing that routes around blocks; optional through-wall teleport for servers that do not pull players back.
+- **Multi break**: extra targets are sent as START and kept in the server `failedToMine` queue so they finish in the background.
+- **Client remote container fetch**: scans the Litematica selection, teleports to containers, caches their contents, and fetches missing materials on demand with one stack per container for average distribution. Supports a layer mode and a 10-300 block range.
+- **Teleport path rendering**: optional green route and yellow target overlay.
+- Teleport packets are capped at 20 per tick; longer routes continue on the next tick.
+
 ## Download and release channels
 
 - [Modrinth](https://modrinth.com/mod/litematica-printer-hana) provides the multi-version Wrapper JAR and is recommended when launcher or Mod Menu update detection is desired.
