@@ -5,12 +5,14 @@ import fi.dy.masa.litematica.world.SchematicWorldHandler;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.integration.quickshulker.QuickShulkerClicks;
 import me.aleksilassila.litematica.printer.utils.mods.LitematicaUtils;
+import me.aleksilassila.litematica.printer.utils.minecraft.MessageUtils;
 import me.aleksilassila.litematica.printer.utils.minecraft.NetworkUtils;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Inventory;
@@ -106,8 +108,6 @@ public final class RemoteContainerFetcher {
                     Item item = pendingFetchItem;
                     pendingFetchItem = null;
                     startFetch(item, player, level);
-                } else {
-                    startNext(player, level);
                 }
             }
             case OUTBOUND -> sendOutbound(player);
@@ -188,7 +188,7 @@ public final class RemoteContainerFetcher {
     }
 
     private static void startFetch(Item item, LocalPlayer player, ClientLevel level) {
-        if (candidates == null) {
+        if (candidates == null || candidates.isEmpty()) {
             candidates = scanContainers(level);
         }
         int range = Configs.Special.REMOTE_FETCH_RANGE.getIntegerValue();
@@ -207,8 +207,11 @@ public final class RemoteContainerFetcher {
         }
         targets.sort(Comparator.comparingDouble(pos -> pos.distToCenterSqr(player.position())));
         if (targets.isEmpty()) {
+            MessageUtils.setOverlayMessage(Component.literal("远程取物: 范围内没有容器"));
             return;
         }
+        MessageUtils.setOverlayMessage(Component.literal(
+                "远程取物: 查找 " + new ItemStack(item).getHoverName().getString()));
         fetching = true;
         fetchItem = item;
         fetchTargets = List.copyOf(targets);

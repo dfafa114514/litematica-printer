@@ -71,6 +71,16 @@ public final class MissingMaterialTracker implements RuntimeComponent {
             @Nullable ItemStack preferredStack,
             long currentTick
     ) {
+        //#if MC >= 12111
+        if (acceptedItems != null) {
+            for (Item item : acceptedItems) {
+                if (item != null && item != Items.AIR) {
+                    RemoteContainerFetcher.onMissing(item);
+                    break;
+                }
+            }
+        }
+        //#endif
         if (!Configs.Core.MISSING_MATERIAL_HUD.getBooleanValue()) {
             return;
         }
