@@ -432,10 +432,9 @@ public final class RemotePlacementHelper {
     }
 
     private static double heuristic(BlockPos pos, BlockPos goal) {
-        double dx = pos.getX() - goal.getX();
-        double dy = pos.getY() - goal.getY();
-        double dz = pos.getZ() - goal.getZ();
-        return Math.sqrt(dx * dx + dy * dy + dz * dz);
+        return Math.abs(pos.getX() - goal.getX())
+                + Math.abs(pos.getY() - goal.getY())
+                + Math.abs(pos.getZ() - goal.getZ());
     }
 
     private static List<Vec3> reconstruct(AStarNode goal, Vec3 exactTarget) {
@@ -452,19 +451,17 @@ public final class RemotePlacementHelper {
         return path;
     }
 
+    /**
+     * Axis-aligned neighbours only. Diagonal moves can clip block corners and
+     * make the server move the player slightly off the requested position, which
+     * lowers placement accuracy, so the route is kept to straight segments.
+     */
     private static int[][] buildNeighborOffsets() {
-        List<int[]> offsets = new ArrayList<>();
-        for (int dx = -1; dx <= 1; dx++) {
-            for (int dy = -1; dy <= 1; dy++) {
-                for (int dz = -1; dz <= 1; dz++) {
-                    if (dx == 0 && dy == 0 && dz == 0) {
-                        continue;
-                    }
-                    offsets.add(new int[]{dx, dy, dz});
-                }
-            }
-        }
-        return offsets.toArray(new int[0][]);
+        return new int[][]{
+                {1, 0, 0}, {-1, 0, 0},
+                {0, 1, 0}, {0, -1, 0},
+                {0, 0, 1}, {0, 0, -1}
+        };
     }
 
     private static final class AStarNode {

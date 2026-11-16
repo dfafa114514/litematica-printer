@@ -86,6 +86,9 @@ public final class MissingMaterialTracker implements RuntimeComponent {
             existing.acceptedItems = normalizedItems;
             existing.stackPredicate = stackPredicate;
             existing.lastSeenTick = currentTick;
+            //#if MC >= 12111
+            RemoteContainerFetcher.onMissing(key);
+            //#endif
             return;
         }
 

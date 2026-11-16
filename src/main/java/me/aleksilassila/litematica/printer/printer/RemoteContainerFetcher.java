@@ -37,6 +37,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -46,12 +47,12 @@ import java.util.Set;
 /**
  * Client side remote container cache and fetcher.
  *
- * <p>Scans the Litematica selection for containers, teleports next to each one
- * with the long range placement route, opens it, caches its contents and closes
- * it again. When the printer reports a missing material the cached containers
- * are visited again and the item is quick-moved into the inventory. Position
- * packets are capped at 20 per tick; longer routes continue on the next tick.
- * Turning the option off clears the cache.</p>
+ * <p>When the printer reports a missing material the fetcher walks the container
+ * positions from the schematic, teleports next to each one with the long range
+ * placement route, opens it and either takes the item or caches the contents and
+ * continues. One stack is taken per container so the material is spread across
+ * the containers. Position packets are capped at 20 per tick; longer routes
+ * continue on the next tick. Turning the option off clears the cache.</p>
  */
 public final class RemoteContainerFetcher {
     private enum Phase { IDLE, OUTBOUND, OPENING, WAIT_CONTENT, CLICK_WAIT, INBOUND }
@@ -60,8 +61,10 @@ public final class RemoteContainerFetcher {
     private static final int CONTENT_WAIT_TICKS = 2;
     private static final int CONTENT_TIMEOUT_TICKS = 10;
     private static final int CLICK_WAIT_TICKS = 2;
+    private static final long NOT_FOUND_COOLDOWN_TICKS = 400L;
 
     private static final Map<BlockPos, List<ItemStack>> cached = new HashMap<>();
+    private static final Map<Item, Long> notFoundUntil = new HashMap<>();
     @Nullable
     private static List<BlockPos> candidates;
     private static Phase phase = Phase.IDLE;
@@ -77,6 +80,8 @@ public final class RemoteContainerFetcher {
     private static boolean fetching;
     @Nullable
     private static Item fetchItem;
+    @Nullable
+    private static Item pendingFetchItem;
     private static List<BlockPos> fetchTargets = List.of();
     private static int fetchIndex;
 
@@ -95,7 +100,15 @@ public final class RemoteContainerFetcher {
             return;
         }
         switch (phase) {
-            case IDLE -> startNext(player, level);
+            case IDLE -> {
+                if (pendingFetchItem != null) {
+                    Item item = pendingFetchItem;
+                    pendingFetchItem = null;
+                    startFetch(item, player, level);
+                } else {
+                    startNext(player, level);
+                }
+            }
             case OUTBOUND -> sendOutbound(player);
             case OPENING -> openContainer(minecraft, player);
             case WAIT_CONTENT -> waitContent(player);
@@ -105,52 +118,18 @@ public final class RemoteContainerFetcher {
     }
 
     /**
-     * Called by the missing-material tracker. Selects cached containers that hold
-     * the item and starts a fetch cycle. Average distribution is achieved by
-     * rotating through the containers one stack at a time.
+     * Called by the missing-material tracker. The next idle tick starts a fetch
+     * that checks the schematic containers for the item.
      */
     public static void onMissing(@Nullable Item item) {
-        if (item == null
-                || !Configs.Special.REMOTE_FETCH.getBooleanValue()
-                || fetching
-                || phase != Phase.IDLE) {
+        if (item == null || !Configs.Special.REMOTE_FETCH.getBooleanValue() || fetching) {
             return;
         }
-        List<BlockPos> targets = new ArrayList<>();
-        int range = Configs.Special.REMOTE_FETCH_RANGE.getIntegerValue();
-        double rangeSqr = (double) range * range;
-        boolean layerMode = Configs.Special.REMOTE_FETCH_LAYER.getBooleanValue();
-        Minecraft minecraft = Minecraft.getInstance();
-        LocalPlayer player = minecraft.player;
-        if (player == null) {
+        Long until = notFoundUntil.get(item);
+        if (until != null && currentTick() < until) {
             return;
         }
-        int playerY = player.blockPosition().getY();
-        for (Map.Entry<BlockPos, List<ItemStack>> entry : cached.entrySet()) {
-            if (!containsItem(entry.getValue(), item)) {
-                continue;
-            }
-            BlockPos pos = entry.getKey();
-            if (layerMode && Math.abs(pos.getY() - playerY) > 1) {
-                continue;
-            }
-            if (pos.distToCenterSqr(player.position()) > rangeSqr) {
-                continue;
-            }
-            targets.add(pos);
-        }
-        if (targets.isEmpty()) {
-            return;
-        }
-        fetching = true;
-        fetchItem = item;
-        fetchTargets = List.copyOf(targets);
-        fetchIndex = 0;
-        if (!startTarget(fetchTargets.get(0), player)) {
-            fetching = false;
-            fetchItem = null;
-            fetchTargets = List.of();
-        }
+        pendingFetchItem = item;
     }
 
     public static Map<BlockPos, List<ItemStack>> cachedContainers() {
@@ -159,6 +138,7 @@ public final class RemoteContainerFetcher {
 
     public static void clear() {
         cached.clear();
+        notFoundUntil.clear();
         candidates = null;
         phase = Phase.IDLE;
         target = null;
@@ -169,6 +149,7 @@ public final class RemoteContainerFetcher {
         waitTicks = 0;
         fetching = false;
         fetchItem = null;
+        pendingFetchItem = null;
         fetchTargets = List.of();
         fetchIndex = 0;
     }
@@ -205,10 +186,40 @@ public final class RemoteContainerFetcher {
         startTarget(best, player);
     }
 
+    private static void startFetch(Item item, LocalPlayer player, ClientLevel level) {
+        if (candidates == null) {
+            candidates = scanContainers(level);
+        }
+        int range = Configs.Special.REMOTE_FETCH_RANGE.getIntegerValue();
+        double rangeSqr = (double) range * range;
+        boolean layerMode = Configs.Special.REMOTE_FETCH_LAYER.getBooleanValue();
+        int playerY = player.blockPosition().getY();
+        List<BlockPos> targets = new ArrayList<>();
+        for (BlockPos pos : candidates) {
+            if (layerMode && Math.abs(pos.getY() - playerY) > 1) {
+                continue;
+            }
+            if (pos.distToCenterSqr(player.position()) > rangeSqr) {
+                continue;
+            }
+            targets.add(pos);
+        }
+        targets.sort(Comparator.comparingDouble(pos -> pos.distToCenterSqr(player.position())));
+        if (targets.isEmpty()) {
+            return;
+        }
+        fetching = true;
+        fetchItem = item;
+        fetchTargets = List.copyOf(targets);
+        fetchIndex = 0;
+        if (!startTarget(fetchTargets.get(0), player)) {
+            nextFetchTarget(player);
+        }
+    }
+
     private static boolean startTarget(BlockPos pos, LocalPlayer player) {
         RemotePlacementHelper.TeleportPlan plan = RemotePlacementHelper.planFor(pos);
         if (plan == null) {
-            cached.put(pos, List.of());
             return false;
         }
         target = pos;
@@ -237,7 +248,11 @@ public final class RemoteContainerFetcher {
 
     private static void openContainer(Minecraft minecraft, LocalPlayer player) {
         if (target == null || minecraft.gameMode == null) {
-            beginReturn();
+            if (fetching) {
+                nextFetchTarget(player);
+            } else {
+                beginReturn();
+            }
             return;
         }
         BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(target), Direction.UP, target, false);
@@ -263,21 +278,29 @@ public final class RemoteContainerFetcher {
             return;
         }
         if (waitTicks > CONTENT_TIMEOUT_TICKS) {
-            if (target != null && !fetching) {
-                cached.put(target, List.of());
-            }
             if (fetching) {
                 nextFetchTarget(player);
             } else {
+                if (target != null) {
+                    cached.put(target, List.of());
+                }
                 beginReturn();
             }
         }
     }
 
+    private static int containerSize(AbstractContainerMenu menu) {
+        if (menu.slots.isEmpty()) {
+            return 0;
+        }
+        return Math.min(menu.slots.size(), menu.slots.get(0).container.getContainerSize());
+    }
+
     private static void cacheMenu(AbstractContainerMenu menu) {
-        List<ItemStack> contents = new ArrayList<>();
-        for (ItemStack stack : menu.getItems()) {
-            contents.add(stack.copy());
+        int size = containerSize(menu);
+        List<ItemStack> contents = new ArrayList<>(size);
+        for (int i = 0; i < size; i++) {
+            contents.add(menu.slots.get(i).getItem().copy());
         }
         if (target != null) {
             cached.put(target, contents);
@@ -285,14 +308,15 @@ public final class RemoteContainerFetcher {
     }
 
     private static void fetchFromMenu(AbstractContainerMenu menu, LocalPlayer player) {
+        cacheMenu(menu);
         if (inventoryFull(player)) {
             player.closeContainer();
-            finishFetch();
+            finishFetch(false);
             return;
         }
-        int containerSize = Math.min(menu.slots.size(), menu.slots.get(0).container.getContainerSize());
+        int size = containerSize(menu);
         int slot = -1;
-        for (int i = 0; i < containerSize; i++) {
+        for (int i = 0; i < size; i++) {
             ItemStack stack = menu.slots.get(i).getItem();
             if (!stack.isEmpty() && fetchItem != null && stack.is(fetchItem)) {
                 slot = i;
@@ -320,7 +344,7 @@ public final class RemoteContainerFetcher {
 
     private static void nextFetchTarget(LocalPlayer player) {
         if (inventoryFull(player)) {
-            finishFetch();
+            finishFetch(false);
             return;
         }
         fetchIndex++;
@@ -330,15 +354,31 @@ public final class RemoteContainerFetcher {
             }
             fetchIndex++;
         }
-        finishFetch();
+        finishFetch(true);
     }
 
-    private static void finishFetch() {
+    private static void finishFetch(boolean notFound) {
+        if (notFound && fetchItem != null && !hasFetchedItem()) {
+            notFoundUntil.put(fetchItem, currentTick() + NOT_FOUND_COOLDOWN_TICKS);
+        }
         fetching = false;
         fetchItem = null;
         fetchTargets = List.of();
         fetchIndex = 0;
         beginReturn();
+    }
+
+    private static boolean hasFetchedItem() {
+        LocalPlayer player = Minecraft.getInstance().player;
+        if (player == null || fetchItem == null) {
+            return false;
+        }
+        for (ItemStack stack : player.getInventory().items) {
+            if (!stack.isEmpty() && stack.is(fetchItem)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static void beginReturn() {
@@ -363,17 +403,13 @@ public final class RemoteContainerFetcher {
         }
     }
 
-    private static boolean inventoryFull(LocalPlayer player) {
-        return player.getInventory().getFreeSlot() == -1;
+    private static long currentTick() {
+        ClientLevel level = Minecraft.getInstance().level;
+        return level == null ? 0L : level.getGameTime();
     }
 
-    private static boolean containsItem(List<ItemStack> contents, Item item) {
-        for (ItemStack stack : contents) {
-            if (!stack.isEmpty() && stack.is(item)) {
-                return true;
-            }
-        }
-        return false;
+    private static boolean inventoryFull(LocalPlayer player) {
+        return player.getInventory().getFreeSlot() == -1;
     }
 
     /**
