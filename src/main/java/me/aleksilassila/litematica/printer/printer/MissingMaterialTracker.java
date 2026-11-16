@@ -96,6 +96,9 @@ public final class MissingMaterialTracker implements RuntimeComponent {
                 stackPredicate,
                 currentTick
         ));
+        //#if MC >= 12111
+        RemoteContainerFetcher.onMissing(key);
+        //#endif
         rebuildSnapshot();
     }
 

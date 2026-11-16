@@ -3,6 +3,7 @@ package me.aleksilassila.litematica.printer.printer;
 
 import fi.dy.masa.litematica.world.SchematicWorldHandler;
 import me.aleksilassila.litematica.printer.config.Configs;
+import me.aleksilassila.litematica.printer.integration.quickshulker.QuickShulkerClicks;
 import me.aleksilassila.litematica.printer.utils.mods.LitematicaUtils;
 import me.aleksilassila.litematica.printer.utils.minecraft.NetworkUtils;
 import net.minecraft.client.Minecraft;
@@ -12,7 +13,11 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.ContainerInput;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.BarrelBlock;
 import net.minecraft.world.level.block.BlastFurnaceBlock;
 import net.minecraft.world.level.block.Block;
@@ -25,7 +30,6 @@ import net.minecraft.world.level.block.FurnaceBlock;
 import net.minecraft.world.level.block.HopperBlock;
 import net.minecraft.world.level.block.ShulkerBoxBlock;
 import net.minecraft.world.level.block.SmokerBlock;
-import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
@@ -40,20 +44,22 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Client side remote container cache.
+ * Client side remote container cache and fetcher.
  *
  * <p>Scans the Litematica selection for containers, teleports next to each one
- * with the same route the long range placement uses, opens it, stores its
- * contents and closes it again. Position packets are capped at 20 per tick so a
- * long route is spread over several ticks. Turning the option off clears the
- * cache.</p>
+ * with the long range placement route, opens it, caches its contents and closes
+ * it again. When the printer reports a missing material the cached containers
+ * are visited again and the item is quick-moved into the inventory. Position
+ * packets are capped at 20 per tick; longer routes continue on the next tick.
+ * Turning the option off clears the cache.</p>
  */
 public final class RemoteContainerFetcher {
-    private enum Phase { IDLE, OUTBOUND, OPENING, WAIT_CONTENT, INBOUND }
+    private enum Phase { IDLE, OUTBOUND, OPENING, WAIT_CONTENT, CLICK_WAIT, INBOUND }
 
     private static final int MAX_PACKETS_PER_TICK = 20;
     private static final int CONTENT_WAIT_TICKS = 2;
     private static final int CONTENT_TIMEOUT_TICKS = 10;
+    private static final int CLICK_WAIT_TICKS = 2;
 
     private static final Map<BlockPos, List<ItemStack>> cached = new HashMap<>();
     @Nullable
@@ -67,6 +73,12 @@ public final class RemoteContainerFetcher {
     private static int outboundIndex;
     private static int inboundIndex;
     private static int waitTicks;
+
+    private static boolean fetching;
+    @Nullable
+    private static Item fetchItem;
+    private static List<BlockPos> fetchTargets = List.of();
+    private static int fetchIndex;
 
     private RemoteContainerFetcher() {
     }
@@ -87,7 +99,57 @@ public final class RemoteContainerFetcher {
             case OUTBOUND -> sendOutbound(player);
             case OPENING -> openContainer(minecraft, player);
             case WAIT_CONTENT -> waitContent(player);
+            case CLICK_WAIT -> waitClick(player);
             case INBOUND -> sendInbound(player);
+        }
+    }
+
+    /**
+     * Called by the missing-material tracker. Selects cached containers that hold
+     * the item and starts a fetch cycle. Average distribution is achieved by
+     * rotating through the containers one stack at a time.
+     */
+    public static void onMissing(@Nullable Item item) {
+        if (item == null
+                || !Configs.Special.REMOTE_FETCH.getBooleanValue()
+                || fetching
+                || phase != Phase.IDLE) {
+            return;
+        }
+        List<BlockPos> targets = new ArrayList<>();
+        int range = Configs.Special.REMOTE_FETCH_RANGE.getIntegerValue();
+        double rangeSqr = (double) range * range;
+        boolean layerMode = Configs.Special.REMOTE_FETCH_LAYER.getBooleanValue();
+        Minecraft minecraft = Minecraft.getInstance();
+        LocalPlayer player = minecraft.player;
+        if (player == null) {
+            return;
+        }
+        int playerY = player.blockPosition().getY();
+        for (Map.Entry<BlockPos, List<ItemStack>> entry : cached.entrySet()) {
+            if (!containsItem(entry.getValue(), item)) {
+                continue;
+            }
+            BlockPos pos = entry.getKey();
+            if (layerMode && Math.abs(pos.getY() - playerY) > 1) {
+                continue;
+            }
+            if (pos.distToCenterSqr(player.position()) > rangeSqr) {
+                continue;
+            }
+            targets.add(pos);
+        }
+        if (targets.isEmpty()) {
+            return;
+        }
+        fetching = true;
+        fetchItem = item;
+        fetchTargets = List.copyOf(targets);
+        fetchIndex = 0;
+        if (!startTarget(fetchTargets.get(0), player)) {
+            fetching = false;
+            fetchItem = null;
+            fetchTargets = List.of();
         }
     }
 
@@ -105,6 +167,10 @@ public final class RemoteContainerFetcher {
         outboundIndex = 0;
         inboundIndex = 0;
         waitTicks = 0;
+        fetching = false;
+        fetchItem = null;
+        fetchTargets = List.of();
+        fetchIndex = 0;
     }
 
     private static void startNext(LocalPlayer player, ClientLevel level) {
@@ -136,18 +202,24 @@ public final class RemoteContainerFetcher {
         if (best == null) {
             return;
         }
-        RemotePlacementHelper.TeleportPlan plan = RemotePlacementHelper.planFor(best);
+        startTarget(best, player);
+    }
+
+    private static boolean startTarget(BlockPos pos, LocalPlayer player) {
+        RemotePlacementHelper.TeleportPlan plan = RemotePlacementHelper.planFor(pos);
         if (plan == null) {
-            cached.put(best, List.of());
-            return;
+            cached.put(pos, List.of());
+            return false;
         }
-        target = best;
+        target = pos;
         returnPos = player.position();
         outboundPoints = RemotePlacementHelper.packetPoints(plan.path());
         inboundPoints = RemotePlacementHelper.reversePoints(outboundPoints);
         outboundIndex = 0;
         inboundIndex = 0;
+        waitTicks = 0;
         phase = Phase.OUTBOUND;
+        return true;
     }
 
     private static void sendOutbound(LocalPlayer player) {
@@ -179,24 +251,94 @@ public final class RemoteContainerFetcher {
         if (waitTicks < CONTENT_WAIT_TICKS) {
             return;
         }
-        if (player.containerMenu != player.inventoryMenu) {
-            List<ItemStack> contents = new ArrayList<>();
-            for (ItemStack stack : player.containerMenu.getItems()) {
-                contents.add(stack.copy());
+        AbstractContainerMenu menu = player.containerMenu;
+        if (menu != player.inventoryMenu) {
+            if (fetching) {
+                fetchFromMenu(menu, player);
+            } else {
+                cacheMenu(menu);
+                player.closeContainer();
+                beginReturn();
             }
-            if (target != null) {
-                cached.put(target, contents);
-            }
-            player.closeContainer();
-            beginReturn();
             return;
         }
         if (waitTicks > CONTENT_TIMEOUT_TICKS) {
-            if (target != null) {
+            if (target != null && !fetching) {
                 cached.put(target, List.of());
             }
-            beginReturn();
+            if (fetching) {
+                nextFetchTarget(player);
+            } else {
+                beginReturn();
+            }
         }
+    }
+
+    private static void cacheMenu(AbstractContainerMenu menu) {
+        List<ItemStack> contents = new ArrayList<>();
+        for (ItemStack stack : menu.getItems()) {
+            contents.add(stack.copy());
+        }
+        if (target != null) {
+            cached.put(target, contents);
+        }
+    }
+
+    private static void fetchFromMenu(AbstractContainerMenu menu, LocalPlayer player) {
+        if (inventoryFull(player)) {
+            player.closeContainer();
+            finishFetch();
+            return;
+        }
+        int containerSize = Math.min(menu.slots.size(), menu.slots.get(0).container.getContainerSize());
+        int slot = -1;
+        for (int i = 0; i < containerSize; i++) {
+            ItemStack stack = menu.slots.get(i).getItem();
+            if (!stack.isEmpty() && fetchItem != null && stack.is(fetchItem)) {
+                slot = i;
+                break;
+            }
+        }
+        if (slot < 0) {
+            player.closeContainer();
+            nextFetchTarget(player);
+            return;
+        }
+        QuickShulkerClicks.sendWithFullSync(menu, slot, 0, ContainerInput.QUICK_MOVE);
+        waitTicks = 0;
+        phase = Phase.CLICK_WAIT;
+    }
+
+    private static void waitClick(LocalPlayer player) {
+        waitTicks++;
+        if (waitTicks < CLICK_WAIT_TICKS) {
+            return;
+        }
+        player.closeContainer();
+        nextFetchTarget(player);
+    }
+
+    private static void nextFetchTarget(LocalPlayer player) {
+        if (inventoryFull(player)) {
+            finishFetch();
+            return;
+        }
+        fetchIndex++;
+        while (fetchIndex < fetchTargets.size()) {
+            if (startTarget(fetchTargets.get(fetchIndex), player)) {
+                return;
+            }
+            fetchIndex++;
+        }
+        finishFetch();
+    }
+
+    private static void finishFetch() {
+        fetching = false;
+        fetchItem = null;
+        fetchTargets = List.of();
+        fetchIndex = 0;
+        beginReturn();
     }
 
     private static void beginReturn() {
@@ -219,6 +361,19 @@ public final class RemoteContainerFetcher {
             phase = Phase.IDLE;
             target = null;
         }
+    }
+
+    private static boolean inventoryFull(LocalPlayer player) {
+        return player.getInventory().getFreeSlot() == -1;
+    }
+
+    private static boolean containsItem(List<ItemStack> contents, Item item) {
+        for (ItemStack stack : contents) {
+            if (!stack.isEmpty() && stack.is(item)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
