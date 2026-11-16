@@ -245,12 +245,18 @@ public class Configs extends ConfigBuilders implements IConfigHandler {
                 .setVisible(ModLoadUtils::isTweakerooLoaded)
                 .build();
 
-        // 百米放方块/破坏：忽略客户端交互距离限制，使用与工作半径相同的形状判定。
+        // 超远距离放置方块/破坏：忽略客户端交互距离限制，使用与工作半径相同的形状判定。
         public static final ConfigBoolean REMOTE_PLACE = bool("remotePlace")
                 .defaultValue(false)
                 .build();
 
-        // 百米放方块 - 显示传送寻路路径（默认关闭）
+        // 超远距离放置 - 允许穿墙传送（部分服务器 tp 穿墙不回拉）
+        public static final ConfigBoolean REMOTE_PLACE_THROUGH_WALLS = bool("remotePlaceThroughWalls")
+                .defaultValue(false)
+                .setVisible(REMOTE_PLACE::getBooleanValue)
+                .build();
+
+        // 超远距离放置 - 显示传送寻路路径（默认关闭）
         public static final ConfigBoolean REMOTE_PLACE_RENDER_PATH = bool("remotePlaceRenderPath")
                 .defaultValue(false)
                 .setVisible(REMOTE_PLACE::getBooleanValue)
@@ -280,6 +286,7 @@ public class Configs extends ConfigBuilders implements IConfigHandler {
                 //#endif
                 TWEAKEROO_ANGEL_BLOCK_MAY_BUILD,
                 REMOTE_PLACE,
+                REMOTE_PLACE_THROUGH_WALLS,
                 REMOTE_PLACE_RENDER_PATH,
                 Placement.QUICK_SHULKER,
                 Placement.QUICK_SHULKER_MODE,

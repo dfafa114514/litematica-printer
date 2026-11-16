@@ -19,8 +19,11 @@ import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.PriorityQueue;
 import java.util.Set;
 import java.util.function.Supplier;
 
@@ -45,6 +48,7 @@ public final class RemotePlacementHelper {
     private static final int RETURN_CHECK_DELAY_TICKS = 1;
     private static final int RETURN_TIMEOUT_TICKS = 20;
     private static final List<Vec3> SEARCH_OFFSETS = buildSearchOffsets();
+    private static final int[][] NEIGHBOR_OFFSETS = buildNeighborOffsets();
 
     static {
         HighlightBlockRenderer.createHighlightBlockList(
@@ -273,12 +277,25 @@ public final class RemotePlacementHelper {
     }
 
     /**
-     * Samples the route at one block intervals. Any collision along the route
-     * invalidates it, which prevents the server from pulling the player back
-     * because the route crossed a wall.
+     * Builds the teleport route. With Through-Wall Teleport enabled the route is
+     * a straight line; otherwise a straight line is used when it is clear and an
+     * A* search routes around blocks, mirroring GcoreServerEquivMove/TpAura.
      */
     @Nullable
     private static List<Vec3> buildPath(ClientLevel level, LocalPlayer player, Vec3 from, Vec3 to) {
+        if (Configs.Special.REMOTE_PLACE_THROUGH_WALLS.getBooleanValue()) {
+            return buildStraightPath(level, player, from, to, false);
+        }
+        List<Vec3> straight = buildStraightPath(level, player, from, to, true);
+        if (straight != null) {
+            return straight;
+        }
+        return findAStarPath(level, player, from, to);
+    }
+
+    @Nullable
+    private static List<Vec3> buildStraightPath(
+            ClientLevel level, LocalPlayer player, Vec3 from, Vec3 to, boolean checkCollision) {
         Vec3 delta = to.subtract(from);
         double distance = delta.length();
         if (distance < 1.0E-4D) {
@@ -290,12 +307,147 @@ public final class RemotePlacementHelper {
         List<Vec3> path = new ArrayList<>(samples);
         for (int i = 1; i <= samples; i++) {
             Vec3 point = from.add(delta.scale((double) i / samples));
-            if (!level.noCollision(player, baseBox.move(point.subtract(basePos)))) {
+            if (checkCollision && !level.noCollision(player, baseBox.move(point.subtract(basePos)))) {
                 return null;
             }
             path.add(point);
         }
+        return limitPath(path);
+    }
+
+    /**
+     * The server accepts at most 20 move packets per tick, so a route longer than
+     * 20 * PACKET_STEP is rejected rather than being silently split.
+     */
+    @Nullable
+    private static List<Vec3> limitPath(List<Vec3> path) {
+        double length = 0.0D;
+        Vec3 previous = null;
+        for (Vec3 point : path) {
+            if (previous != null) {
+                length += point.distanceTo(previous);
+            }
+            previous = point;
+        }
+        return length > PACKET_STEP * 20.0D ? null : path;
+    }
+
+    @Nullable
+    private static List<Vec3> findAStarPath(ClientLevel level, LocalPlayer player, Vec3 from, Vec3 to) {
+        BlockPos start = BlockPos.containing(from);
+        BlockPos goal = BlockPos.containing(to);
+        if (start.equals(goal)) {
+            return List.of(to);
+        }
+        AABB baseBox = player.getBoundingBox();
+        Vec3 basePos = player.position();
+        int minX = Math.min(start.getX(), goal.getX()) - 6;
+        int maxX = Math.max(start.getX(), goal.getX()) + 6;
+        int minY = Math.min(start.getY(), goal.getY()) - 6;
+        int maxY = Math.max(start.getY(), goal.getY()) + 6;
+        int minZ = Math.min(start.getZ(), goal.getZ()) - 6;
+        int maxZ = Math.max(start.getZ(), goal.getZ()) + 6;
+
+        Map<BlockPos, AStarNode> nodes = new HashMap<>();
+        PriorityQueue<AStarNode> open = new PriorityQueue<>(Comparator.comparingDouble(node -> node.f));
+        AStarNode startNode = new AStarNode(start, null, 0.0D, heuristic(start, goal));
+        nodes.put(start, startNode);
+        open.add(startNode);
+        int visited = 0;
+        while (!open.isEmpty() && visited++ < 6000) {
+            AStarNode current = open.poll();
+            if (current.closed) {
+                continue;
+            }
+            current.closed = true;
+            if (current.pos.equals(goal)) {
+                List<Vec3> path = reconstruct(current, to);
+                return path == null ? null : limitPath(path);
+            }
+            for (int[] offset : NEIGHBOR_OFFSETS) {
+                BlockPos next = current.pos.offset(offset[0], offset[1], offset[2]);
+                if (next.getX() < minX || next.getX() > maxX
+                        || next.getY() < minY || next.getY() > maxY
+                        || next.getZ() < minZ || next.getZ() > maxZ) {
+                    continue;
+                }
+                if (!level.hasChunkAt(next)) {
+                    continue;
+                }
+                Vec3 point = new Vec3(next.getX() + 0.5D, next.getY(), next.getZ() + 0.5D);
+                if (!level.noCollision(player, baseBox.move(point.subtract(basePos)))) {
+                    continue;
+                }
+                double step = Math.sqrt(offset[0] * offset[0] + offset[1] * offset[1] + offset[2] * offset[2]);
+                double g = current.g + step;
+                AStarNode node = nodes.get(next);
+                if (node == null) {
+                    node = new AStarNode(next, current, g, heuristic(next, goal));
+                    nodes.put(next, node);
+                    open.add(node);
+                } else if (g < node.g) {
+                    node.parent = current;
+                    node.g = g;
+                    node.f = g + node.h;
+                    node.closed = false;
+                    open.add(node);
+                }
+            }
+        }
+        return null;
+    }
+
+    private static double heuristic(BlockPos pos, BlockPos goal) {
+        double dx = pos.getX() - goal.getX();
+        double dy = pos.getY() - goal.getY();
+        double dz = pos.getZ() - goal.getZ();
+        return Math.sqrt(dx * dx + dy * dy + dz * dz);
+    }
+
+    private static List<Vec3> reconstruct(AStarNode goal, Vec3 exactTarget) {
+        List<Vec3> path = new ArrayList<>();
+        AStarNode current = goal;
+        while (current != null) {
+            path.add(new Vec3(current.pos.getX() + 0.5D, current.pos.getY(), current.pos.getZ() + 0.5D));
+            current = current.parent;
+        }
+        Collections.reverse(path);
+        if (!path.isEmpty() && exactTarget.distanceTo(path.get(path.size() - 1)) > 1.0E-4D) {
+            path.add(exactTarget);
+        }
         return path;
+    }
+
+    private static int[][] buildNeighborOffsets() {
+        List<int[]> offsets = new ArrayList<>();
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dy = -1; dy <= 1; dy++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    if (dx == 0 && dy == 0 && dz == 0) {
+                        continue;
+                    }
+                    offsets.add(new int[]{dx, dy, dz});
+                }
+            }
+        }
+        return offsets.toArray(new int[0][]);
+    }
+
+    private static final class AStarNode {
+        private final BlockPos pos;
+        private AStarNode parent;
+        private double g;
+        private final double h;
+        private double f;
+        private boolean closed;
+
+        private AStarNode(BlockPos pos, AStarNode parent, double g, double h) {
+            this.pos = pos;
+            this.parent = parent;
+            this.g = g;
+            this.h = h;
+            this.f = g + h;
+        }
     }
 
     private static void updatePathRender(List<Vec3> path, Vec3 target) {
