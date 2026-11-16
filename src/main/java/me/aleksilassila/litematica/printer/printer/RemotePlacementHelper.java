@@ -124,6 +124,7 @@ public final class RemotePlacementHelper {
 
     /** Restores the original position when the server pulled the client away. */
     public static void tick(Minecraft minecraft) {
+        RemoteContainerFetcher.tick(minecraft);
         if (!Configs.Special.REMOTE_PLACE_RENDER_PATH.getBooleanValue()) {
             clearPathRender();
         }
@@ -222,6 +223,39 @@ public final class RemotePlacementHelper {
         List<Vec3> reversed = new ArrayList<>(path);
         Collections.reverse(reversed);
         return reversed;
+    }
+
+    public static List<Vec3> reversePoints(List<Vec3> points) {
+        List<Vec3> reversed = new ArrayList<>(points);
+        Collections.reverse(reversed);
+        return reversed;
+    }
+
+    /**
+     * Reduces a one-block route to the points that actually need a position
+     * packet (at most PACKET_STEP apart).
+     */
+    public static List<Vec3> packetPoints(List<Vec3> path) {
+        List<Vec3> points = new ArrayList<>();
+        Vec3 last = null;
+        for (int i = 0; i < path.size(); i++) {
+            Vec3 point = path.get(i);
+            boolean lastPoint = i == path.size() - 1;
+            if (lastPoint || last == null || point.distanceTo(last) >= PACKET_STEP) {
+                points.add(point);
+                last = point;
+            }
+        }
+        return points;
+    }
+
+    @Nullable
+    public static TeleportPlan planFor(BlockPos target) {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.player == null || minecraft.level == null) {
+            return null;
+        }
+        return findTeleportPlan(minecraft.level, minecraft.player, target);
     }
 
     @Nullable
@@ -490,7 +524,7 @@ public final class RemotePlacementHelper {
         return List.copyOf(offsets);
     }
 
-    private record TeleportPlan(Vec3 destination, List<Vec3> path) {
+    public record TeleportPlan(Vec3 destination, List<Vec3> path) {
     }
 }
 //#endif

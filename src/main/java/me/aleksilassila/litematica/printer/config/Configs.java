@@ -262,6 +262,24 @@ public class Configs extends ConfigBuilders implements IConfigHandler {
                 .setVisible(REMOTE_PLACE::getBooleanValue)
                 .build();
 
+        // 远程取物（客户端）：自动传送到选区容器旁打开并缓存内容
+        public static final ConfigBoolean REMOTE_FETCH = bool("remoteFetch")
+                .defaultValue(false)
+                .build();
+
+        // 远程取物范围（玩家到容器的最大距离）
+        public static final ConfigInteger REMOTE_FETCH_RANGE = integer("remoteFetchRange")
+                .defaultValue(100)
+                .range(10, 300)
+                .setVisible(REMOTE_FETCH::getBooleanValue)
+                .build();
+
+        // 远程取物分层模式：只取当前层的容器
+        public static final ConfigBoolean REMOTE_FETCH_LAYER = bool("remoteFetchLayer")
+                .defaultValue(false)
+                .setVisible(REMOTE_FETCH::getBooleanValue)
+                .build();
+
         // Chest Tracker 远程取物开关
         public static final ConfigBooleanHotkeyed REMOTE_TAKE = booleanHotkey("remoteTake")
                 .defaultValue(false)
@@ -288,6 +306,9 @@ public class Configs extends ConfigBuilders implements IConfigHandler {
                 REMOTE_PLACE,
                 REMOTE_PLACE_THROUGH_WALLS,
                 REMOTE_PLACE_RENDER_PATH,
+                REMOTE_FETCH,
+                REMOTE_FETCH_RANGE,
+                REMOTE_FETCH_LAYER,
                 Placement.QUICK_SHULKER,
                 Placement.QUICK_SHULKER_MODE,
                 Placement.QUICK_SHULKER_COOLDOWN,
