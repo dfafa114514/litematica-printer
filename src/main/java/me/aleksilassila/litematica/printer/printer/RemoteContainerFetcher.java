@@ -190,6 +190,10 @@ public final class RemoteContainerFetcher {
     private static void startFetch(Item item, LocalPlayer player, ClientLevel level) {
         if (candidates == null || candidates.isEmpty()) {
             candidates = scanContainers(level);
+            if (candidates.isEmpty()) {
+                MessageUtils.setOverlayMessage(Component.literal("远程取物: 未找到选区或投影中的容器"));
+                return;
+            }
         }
         int range = Configs.Special.REMOTE_FETCH_RANGE.getIntegerValue();
         double rangeSqr = (double) range * range;
@@ -207,7 +211,8 @@ public final class RemoteContainerFetcher {
         }
         targets.sort(Comparator.comparingDouble(pos -> pos.distToCenterSqr(player.position())));
         if (targets.isEmpty()) {
-            MessageUtils.setOverlayMessage(Component.literal("远程取物: 范围内没有容器"));
+            MessageUtils.setOverlayMessage(Component.literal(
+                    "远程取物: 范围内没有容器（范围 " + range + "）"));
             return;
         }
         MessageUtils.setOverlayMessage(Component.literal(
@@ -424,13 +429,17 @@ public final class RemoteContainerFetcher {
      */
     private static List<BlockPos> scanContainers(ClientLevel level) {
         Level schematic = SchematicWorldHandler.getSchematicWorld();
-        if (schematic == null) {
+        List<PrinterBox> boxes = new ArrayList<>();
+        boxes.addAll(LitematicaUtils.createSelection1Boxes());
+        boxes.addAll(LitematicaUtils.createSchematicPlacementBoxes());
+        if (boxes.isEmpty()) {
             return List.of();
         }
         Set<BlockPos> found = new LinkedHashSet<>();
-        for (PrinterBox box : LitematicaUtils.createSelection1Boxes()) {
+        for (PrinterBox box : boxes) {
             for (BlockPos pos : box) {
-                if (isContainer(schematic.getBlockState(pos))) {
+                BlockState state = schematic != null ? schematic.getBlockState(pos) : level.getBlockState(pos);
+                if (isContainer(state)) {
                     found.add(pos.immutable());
                 }
             }

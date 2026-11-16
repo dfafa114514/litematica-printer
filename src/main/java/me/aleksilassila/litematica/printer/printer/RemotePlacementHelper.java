@@ -192,20 +192,17 @@ public final class RemotePlacementHelper {
         if (path.isEmpty()) {
             return;
         }
-        List<Vec3> points = forward ? path : reversed(path);
-        Vec3 lastSent = null;
-        for (int i = 0; i < points.size(); i++) {
-            Vec3 point = points.get(i);
-            boolean last = i == points.size() - 1;
-            if (last || lastSent == null || point.distanceTo(lastSent) >= PACKET_STEP) {
-                NetworkUtils.sendPacket(new ServerboundMovePlayerPacket.Pos(
-                        point.x, point.y, point.z,
-                        player.onGround(), player.horizontalCollision));
-                lastSent = point;
-            }
-            if (renderPath != null) {
-                renderPath.add(point);
-            }
+        List<Vec3> points = packetPoints(path);
+        if (!forward) {
+            points = reversed(points);
+        }
+        for (Vec3 point : points) {
+            NetworkUtils.sendPacket(new ServerboundMovePlayerPacket.Pos(
+                    point.x, point.y, point.z,
+                    player.onGround(), player.horizontalCollision));
+        }
+        if (renderPath != null) {
+            renderPath.addAll(path);
         }
     }
 
@@ -235,17 +232,31 @@ public final class RemotePlacementHelper {
      * Reduces a one-block route to the points that actually need a position
      * packet (at most PACKET_STEP apart).
      */
+    /**
+     * Reduces a one-block route to its corners. Each packet then travels along a
+     * straight, collision free segment of the route instead of cutting across
+     * blocks between samples.
+     */
     public static List<Vec3> packetPoints(List<Vec3> path) {
         List<Vec3> points = new ArrayList<>();
-        Vec3 last = null;
-        for (int i = 0; i < path.size(); i++) {
-            Vec3 point = path.get(i);
-            boolean lastPoint = i == path.size() - 1;
-            if (lastPoint || last == null || point.distanceTo(last) >= PACKET_STEP) {
-                points.add(point);
-                last = point;
+        if (path.isEmpty()) {
+            return points;
+        }
+        points.add(path.get(0));
+        for (int i = 1; i < path.size() - 1; i++) {
+            Vec3 previous = path.get(i - 1);
+            Vec3 current = path.get(i);
+            Vec3 next = path.get(i + 1);
+            Vec3 first = current.subtract(previous);
+            Vec3 second = next.subtract(current);
+            if (first.lengthSqr() < 1.0E-8 || second.lengthSqr() < 1.0E-8) {
+                continue;
+            }
+            if (first.normalize().distanceToSqr(second.normalize()) > 1.0E-6) {
+                points.add(current);
             }
         }
+        points.add(path.get(path.size() - 1));
         return points;
     }
 
