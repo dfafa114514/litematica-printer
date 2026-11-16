@@ -1,6 +1,7 @@
 //#if MC >= 12111
 package me.aleksilassila.litematica.printer.printer;
 
+import fi.dy.masa.litematica.world.SchematicWorldHandler;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.utils.mods.LitematicaUtils;
 import me.aleksilassila.litematica.printer.utils.minecraft.NetworkUtils;
@@ -24,6 +25,7 @@ import net.minecraft.world.level.block.FurnaceBlock;
 import net.minecraft.world.level.block.HopperBlock;
 import net.minecraft.world.level.block.ShulkerBoxBlock;
 import net.minecraft.world.level.block.SmokerBlock;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
@@ -219,13 +221,19 @@ public final class RemoteContainerFetcher {
         }
     }
 
+    /**
+     * Container positions come from the schematic, not the live client world, so
+     * the selection can be scanned even when the client chunks are not loaded.
+     */
     private static List<BlockPos> scanContainers(ClientLevel level) {
+        Level schematic = SchematicWorldHandler.getSchematicWorld();
+        if (schematic == null) {
+            return List.of();
+        }
         Set<BlockPos> found = new LinkedHashSet<>();
         for (PrinterBox box : LitematicaUtils.createSelection1Boxes()) {
-            for (BlockPos pos : BlockPos.betweenClosed(
-                    box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ)) {
-                BlockState state = level.getBlockState(pos);
-                if (isContainer(state)) {
+            for (BlockPos pos : box) {
+                if (isContainer(schematic.getBlockState(pos))) {
                     found.add(pos.immutable());
                 }
             }
