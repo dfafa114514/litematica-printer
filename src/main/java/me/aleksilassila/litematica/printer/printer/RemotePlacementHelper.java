@@ -41,7 +41,7 @@ public final class RemotePlacementHelper {
     private static final String TARGET_HIGHLIGHT_ID = "remote_place_target";
     private static final double SEARCH_RADIUS = 4.0D;
     private static final double SEARCH_STEP = 0.5D;
-    private static final double PACKET_STEP = 12.5D;
+    private static final double PACKET_STEP = 9.8D;
     private static final double FALL_DEBT_EPSILON = 9.0E-8D;
     private static final double RETURN_DISTANCE_SQR = 16.0D;
     private static final double TELEPORT_DISTANCE_SQR = 64.0D;
@@ -197,9 +197,11 @@ public final class RemotePlacementHelper {
             points = reversed(points);
         }
         for (Vec3 point : points) {
+            // onGround is forced true: the server otherwise accumulates fall
+            // distance while the server-side position is teleported around and
+            // the player takes fall damage on the way back.
             NetworkUtils.sendPacket(new ServerboundMovePlayerPacket.Pos(
-                    point.x, point.y, point.z,
-                    player.onGround(), player.horizontalCollision));
+                    point.x, point.y, point.z, true, false));
         }
         if (renderPath != null) {
             renderPath.addAll(path);
@@ -211,9 +213,13 @@ public final class RemotePlacementHelper {
      * same trick GcoreServerEquivMove uses after a teleport.
      */
     private static void clearFallDebt(LocalPlayer player, Vec3 originalPos) {
+        // Reset both the local fall distance and the server side one. Without
+        // this the server keeps the fall distance accumulated while the
+        // server-side position was teleported around and the player dies after
+        // the return packet.
+        player.fallDistance = 0.0F;
         NetworkUtils.sendPacket(new ServerboundMovePlayerPacket.Pos(
-                originalPos.x, originalPos.y + FALL_DEBT_EPSILON, originalPos.z,
-                player.onGround(), player.horizontalCollision));
+                originalPos.x, originalPos.y + FALL_DEBT_EPSILON, originalPos.z, true, false));
     }
 
     private static List<Vec3> reversed(List<Vec3> path) {
@@ -233,9 +239,9 @@ public final class RemotePlacementHelper {
      * packet (at most PACKET_STEP apart).
      */
     /**
-     * Reduces a one-block route to its corners. Each packet then travels along a
-     * straight, collision free segment of the route instead of cutting across
-     * blocks between samples.
+     * Walks the one-block route and emits a point every PACKET_STEP blocks or at
+     * a corner, whichever comes first. Every emitted segment follows the
+     * collision-free route, so no packet ever cuts through a block.
      */
     public static List<Vec3> packetPoints(List<Vec3> path) {
         List<Vec3> points = new ArrayList<>();
@@ -243,20 +249,27 @@ public final class RemotePlacementHelper {
             return points;
         }
         points.add(path.get(0));
-        for (int i = 1; i < path.size() - 1; i++) {
-            Vec3 previous = path.get(i - 1);
+        Vec3 previous = path.get(0);
+        Vec3 previousDirection = null;
+        double accumulated = 0.0D;
+        for (int i = 1; i < path.size(); i++) {
             Vec3 current = path.get(i);
-            Vec3 next = path.get(i + 1);
-            Vec3 first = current.subtract(previous);
-            Vec3 second = next.subtract(current);
-            if (first.lengthSqr() < 1.0E-8 || second.lengthSqr() < 1.0E-8) {
+            Vec3 delta = current.subtract(previous);
+            double step = delta.length();
+            if (step < 1.0E-6D) {
                 continue;
             }
-            if (first.normalize().distanceToSqr(second.normalize()) > 1.0E-6) {
+            Vec3 direction = delta.normalize();
+            boolean corner = previousDirection != null
+                    && direction.distanceToSqr(previousDirection) > 1.0E-6D;
+            accumulated += step;
+            if (corner || accumulated >= PACKET_STEP || i == path.size() - 1) {
                 points.add(current);
+                accumulated = 0.0D;
             }
+            previous = current;
+            previousDirection = direction;
         }
-        points.add(path.get(path.size() - 1));
         return points;
     }
 

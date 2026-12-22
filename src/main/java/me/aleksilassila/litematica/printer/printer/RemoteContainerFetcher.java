@@ -247,7 +247,7 @@ public final class RemoteContainerFetcher {
         while (outboundIndex < outboundPoints.size() && sent < MAX_PACKETS_PER_TICK) {
             Vec3 point = outboundPoints.get(outboundIndex++);
             NetworkUtils.sendPacket(new ServerboundMovePlayerPacket.Pos(
-                    point.x, point.y, point.z, player.onGround(), player.horizontalCollision));
+                    point.x, point.y, point.z, true, false));
             sent++;
         }
         if (outboundIndex >= outboundPoints.size()) {
@@ -402,13 +402,13 @@ public final class RemoteContainerFetcher {
         while (inboundIndex < inboundPoints.size() && sent < MAX_PACKETS_PER_TICK) {
             Vec3 point = inboundPoints.get(inboundIndex++);
             NetworkUtils.sendPacket(new ServerboundMovePlayerPacket.Pos(
-                    point.x, point.y, point.z, player.onGround(), player.horizontalCollision));
+                    point.x, point.y, point.z, true, false));
             sent++;
         }
         if (inboundIndex >= inboundPoints.size()) {
+            player.fallDistance = 0.0F;
             NetworkUtils.sendPacket(new ServerboundMovePlayerPacket.Pos(
-                    returnPos.x, returnPos.y, returnPos.z,
-                    player.onGround(), player.horizontalCollision));
+                    returnPos.x, returnPos.y + 9.0E-8D, returnPos.z, true, false));
             phase = Phase.IDLE;
             target = null;
         }
