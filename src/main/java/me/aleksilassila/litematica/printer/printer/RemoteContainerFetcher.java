@@ -234,7 +234,9 @@ public final class RemoteContainerFetcher {
         target = pos;
         returnPos = player.position();
         outboundPoints = RemotePlacementHelper.packetPoints(plan.path());
-        inboundPoints = RemotePlacementHelper.reversePoints(outboundPoints);
+        inboundPoints = outboundPoints.size() > 1
+                ? RemotePlacementHelper.reversePoints(outboundPoints)
+                : List.of();
         outboundIndex = 0;
         inboundIndex = 0;
         waitTicks = 0;

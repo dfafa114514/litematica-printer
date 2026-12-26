@@ -115,7 +115,6 @@ public final class RemotePlacementHelper {
             expectedPos = plan.destination();
             return action.get();
         } finally {
-            sendPath(player, plan.path(), false, renderPath);
             expectedPos = originalPos;
             clearFallDebt(player, originalPos);
             updatePathRender(renderPath, plan.destination());
@@ -248,6 +247,10 @@ public final class RemotePlacementHelper {
         if (path.isEmpty()) {
             return points;
         }
+        if (path.size() == 1) {
+            points.add(path.get(0));
+            return points;
+        }
         points.add(path.get(0));
         Vec3 previous = path.get(0);
         Vec3 previousDirection = null;
@@ -371,14 +374,10 @@ public final class RemotePlacementHelper {
      */
     @Nullable
     private static List<Vec3> buildPath(ClientLevel level, LocalPlayer player, Vec3 from, Vec3 to) {
-        if (Configs.Special.REMOTE_PLACE_THROUGH_WALLS.getBooleanValue()) {
-            return buildStraightPath(level, player, from, to, false);
-        }
-        List<Vec3> straight = buildStraightPath(level, player, from, to, true);
-        if (straight != null) {
-            return straight;
-        }
-        return findAStarPath(level, player, from, to);
+        // Direct teleport to the destination. planFor() already checked that the
+        // destination itself is collision free, which is the behaviour that
+        // worked before the A* experiments.
+        return List.of(to);
     }
 
     @Nullable
