@@ -1,8 +1,8 @@
-# Litematica Printer — Hana (Fork)
+# Litematica Printer — UYRTFGER (Fork)
 
 **English** | [简体中文](README.zh-CN.md)
 
-Litematica Printer — Hana is a client-side Fabric mod that restores Litematica schematics by placing blocks around the player. This fork adds long range placement and mining, multi break, client remote container fetching and TpAura style teleport pathing.
+Litematica Printer — UYRTFGER is a client-side Fabric mod that restores Litematica schematics by placing blocks around the player. This fork adds long range placement and mining, multi break, client remote container fetching and TpAura style teleport pathing.
 
 ## Fork additions
 
@@ -14,8 +14,8 @@ Litematica Printer — Hana is a client-side Fabric mod that restores Litematica
 
 ## Download
 
-- GitHub Releases: https://github.com/wdadw114514/litematica-printer/releases
-- Accelerated mirror: https://v6.gh-proxy.org/https://github.com/wdadw114514/litematica-printer/releases/download/remote-place-1.21.11/litematica-printer-1.21.11-Hana.jar
+- GitHub Releases: https://github.com/dfafa114514/litematica-printer/releases
+- Accelerated mirror: https://v6.gh-proxy.org/https://github.com/dfafa114514/litematica-printer/releases/download/remote-place-1.21.11/litematica-printer-1.21.11-UYRTFGER.jar
 
 Currently built for Minecraft 1.21.11 (Fabric). Other versions can be built from source with the `TARGET_MC_VERSIONS` environment variable.
 

@@ -1,8 +1,8 @@
-# Litematica Printer — Hana（分支）
+# Litematica Printer — UYRTFGER（分支）
 
 [English](README.md) | **简体中文**
 
-Litematica Printer — Hana 是一个客户端 Fabric 模组，为 Litematica 添加自动还原投影的能力。本分支新增超远距离放置与破坏、多重破坏、客户端远程取物和 TpAura 风格传送寻路。
+Litematica Printer — UYRTFGER 是一个客户端 Fabric 模组，为 Litematica 添加自动还原投影的能力。本分支新增超远距离放置与破坏、多重破坏、客户端远程取物和 TpAura 风格传送寻路。
 
 ## 本分支新增
 
@@ -14,8 +14,8 @@ Litematica Printer — Hana 是一个客户端 Fabric 模组，为 Litematica �
 
 ## 下载
 
-- GitHub Releases：https://github.com/wdadw114514/litematica-printer/releases
-- 加速镜像：https://v6.gh-proxy.org/https://github.com/wdadw114514/litematica-printer/releases/download/remote-place-1.21.11/litematica-printer-1.21.11-Hana.jar
+- GitHub Releases：https://github.com/dfafa114514/litematica-printer/releases
+- 加速镜像：https://v6.gh-proxy.org/https://github.com/dfafa114514/litematica-printer/releases/download/remote-place-1.21.11/litematica-printer-1.21.11-UYRTFGER.jar
 
 目前构建 1.21.11（Fabric）版本，其它版本可通过 `TARGET_MC_VERSIONS` 环境变量从源码构建。
 
