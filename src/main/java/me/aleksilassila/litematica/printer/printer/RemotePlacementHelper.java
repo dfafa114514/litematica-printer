@@ -115,6 +115,7 @@ public final class RemotePlacementHelper {
             expectedPos = plan.destination();
             return action.get();
         } finally {
+            sendPath(player, plan.path(), false, renderPath);
             expectedPos = originalPos;
             clearFallDebt(player, originalPos);
             updatePathRender(renderPath, plan.destination());
@@ -201,6 +202,7 @@ public final class RemotePlacementHelper {
             // the player takes fall damage on the way back.
             NetworkUtils.sendPacket(new ServerboundMovePlayerPacket.Pos(
                     point.x, point.y, point.z, true, false));
+            player.setPos(point.x, point.y, point.z);
         }
         if (renderPath != null) {
             renderPath.addAll(path);
@@ -217,6 +219,7 @@ public final class RemotePlacementHelper {
         // server-side position was teleported around and the player dies after
         // the return packet.
         player.fallDistance = 0.0F;
+        player.setPos(originalPos.x, originalPos.y, originalPos.z);
         NetworkUtils.sendPacket(new ServerboundMovePlayerPacket.Pos(
                 originalPos.x, originalPos.y + FALL_DEBT_EPSILON, originalPos.z, true, false));
     }
@@ -372,12 +375,40 @@ public final class RemotePlacementHelper {
      * a straight line; otherwise a straight line is used when it is clear and an
      * A* search routes around blocks, mirroring GcoreServerEquivMove/TpAura.
      */
-    @Nullable
+    /**
+     * SlimefunHelper style route: a direct teleport when the straight line is
+     * clear, otherwise rise, move horizontally and drop back down around the
+     * obstacle.
+     */
     private static List<Vec3> buildPath(ClientLevel level, LocalPlayer player, Vec3 from, Vec3 to) {
-        // Direct teleport to the destination. planFor() already checked that the
-        // destination itself is collision free, which is the behaviour that
-        // worked before the A* experiments.
+        if (isPathClear(level, player, from, to)) {
+            return List.of(to);
+        }
+        Vec3 horizontal = new Vec3(to.x - from.x, 0.0D, to.z - from.z);
+        for (double height : new double[]{1.0D, 2.0D, 3.0D, -1.0D, -2.0D, -3.0D}) {
+            Vec3 up = from.add(0.0D, height, 0.0D);
+            Vec3 across = up.add(horizontal);
+            if (isPathClear(level, player, from, up)
+                    && isPathClear(level, player, up, across)
+                    && isPathClear(level, player, across, to)) {
+                return List.of(up, across, to);
+            }
+        }
         return List.of(to);
+    }
+
+    private static boolean isPathClear(ClientLevel level, LocalPlayer player, Vec3 from, Vec3 to) {
+        double distance = from.distanceTo(to);
+        int samples = Math.max(1, (int) Math.ceil(distance * 2.0D));
+        AABB baseBox = player.getBoundingBox();
+        Vec3 basePos = player.position();
+        for (int i = 1; i <= samples; i++) {
+            Vec3 point = from.add(to.subtract(from).scale((double) i / samples));
+            if (!level.noCollision(player, baseBox.move(point.subtract(basePos)))) {
+                return false;
+            }
+        }
+        return true;
     }
 
     @Nullable
