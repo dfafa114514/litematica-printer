@@ -111,13 +111,9 @@ public final class RemotePlacementHelper {
         pendingReturnCheckTick = level.getGameTime() + RETURN_CHECK_DELAY_TICKS;
         List<Vec3> renderPath = new ArrayList<>();
         try {
-            sendPath(player, plan.path(), true, renderPath);
-            expectedPos = plan.destination();
-            return action.get();
+            return RemoteMoveEngine.executeTp(minecraft, plan.destination(), action, fallback, renderPath);
         } finally {
-            sendPath(player, plan.path(), false, renderPath);
             expectedPos = originalPos;
-            clearFallDebt(player, originalPos);
             updatePathRender(renderPath, plan.destination());
         }
     }
